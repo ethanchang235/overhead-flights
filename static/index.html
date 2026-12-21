@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What's flying overhead?</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 1.5rem auto; max-width: 52rem; padding: 0 1rem; color: #1a1a1a; }
+  h1 { font-size: 1.3rem; }
+  .controls { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
+  input[type=number] { width: 6rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #ddd; }
+  th { font-size: .8rem; text-transform: uppercase; color: #666; }
+  #status { color: #666; margin: .5rem 0; }
+  .banner { background: #fff3cd; padding: .4rem .7rem; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>What's flying overhead?</h1>
+<div class="controls">
+  <button id="locate">Use my location</button>
+  <label>Lat <input id="lat" type="number" step="any"></label>
+  <label>Lon <input id="lon" type="number" step="any"></label>
+  <label>Radius km <input id="radius" type="number" value="40" min="5" max="150"></label>
+  <button id="go">Refresh</button>
+</div>
+<div id="status"></div>
+<table>
+  <thead><tr><th>Callsign</th><th>Distance</th><th>Direction</th><th>Altitude</th><th>Speed</th><th>Trend</th><th>Elev.</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+const $ = id => document.getElementById(id);
+const km = m => (m / 1000).toFixed(1) + " km";
+const ft = m => m == null ? "–" : Math.round(m * 3.28084).toLocaleString() + " ft";
+const kt = v => v == null ? "–" : Math.round(v * 1.94384) + " kt";
+const arrow = { climbing: "▲ climbing", descending: "▼ descending", level: "▬ level", unknown: "?" };
+
+async function load() {
+  const lat = $("lat").value, lon = $("lon").value;
+  if (!lat || !lon) { $("status").textContent = "Enter a location or use yours."; return; }
+  $("status").textContent = "Loading…";
+  const r = await fetch(`/api/sky?lat=${lat}&lon=${lon}&radius_km=${$("radius").value}`);
+  if (!r.ok) { $("status").textContent = `Error ${r.status}: ${(await r.json()).detail}`; return; }
+  const d = await r.json();
+  const age = Math.round(Date.now() / 1000 - d.generated_at);
+  $("status").innerHTML = `${d.aircraft.length} aircraft · updated ${age}s ago` +
+    (d.credits_remaining != null ? ` · ${d.credits_remaining} credits left` : "") +
+    (d.stale ? ` <span class="banner">Feed degraded; showing older data</span>` : "");
+  $("rows").innerHTML = d.aircraft.map(a => `<tr>
+    <td>${a.callsign ?? a.icao24}</td><td>${km(a.distance_m)}</td>
+    <td>${a.cardinal} (${Math.round(a.bearing_deg)}°)</td><td>${ft(a.altitude_m)}</td>
+    <td>${kt(a.velocity_mps)}</td><td>${arrow[a.trend]}</td>
+    <td>${a.elevation_deg == null ? "–" : a.elevation_deg + "°"}</td></tr>`).join("");
+}
+
+$("go").onclick = load;
+$("locate").onclick = () => navigator.geolocation.getCurrentPosition(p => {
+  $("lat").value = p.coords.latitude.toFixed(4);
+  $("lon").value = p.coords.longitude.toFixed(4);
+  load();
+}, e => $("status").textContent = "Location error: " + e.message);
+</script>
+</body>
+</html>
